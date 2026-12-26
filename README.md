@@ -1,14 +1,44 @@
-# labl
+# labl — Design labels with Vue and Tailwind CSS
 
-Browser-only Vue 3 and Tailwind label editor for NIIMBOT B1 Pro. Use Node 24 and pnpm 11. Run `pnpm install`, then `pnpm dev`. For static hosting run `pnpm build` and serve dist on HTTPS or localhost. Use Chrome or Edge for Bluetooth. Run `pnpm test` for offline unit tests.
+![Illustration of a Vue template beside its 40 × 20 mm QR label at 300 dpi](docs/label-example.svg)
 
-## Editing labels
+Write a Vue component, preview it in black and white, then export a PNG or print directly to a **NIIMBOT B1 Pro** over Bluetooth. Editing and rendering run in your browser. You can design and export labels without a printer.
 
-Open the live development URL in Chrome or Edge. The first visit on this origin wraps your previous HTML draft in a single `<labl>` in Labels.vue. Files live in IndexedDB on the current origin. The file URL, localhost and 127.0.0.1 have separate storage.
+## Get started
 
-Use **+** for new files and **•••** for import, export, rename and delete. Open any Vue file to make it the active preview. Editing a supporting file keeps the last Vue entry active. Local Vue components register by filename. Use an explicit relative import to alias a component or load JSON, JS, TS and image files. No data file is required. Update references in code after renaming a file.
+From the repository root, use Node.js 24 and pnpm 11.
 
-Example CoffeeLabel.vue
+```sh
+pnpm install
+pnpm dev
+```
+
+Open [localhost:5174](http://localhost:5174/). If another project uses that port, run `pnpm dev --port 5176` and open the URL printed in the terminal.
+
+### Make your first label
+
+Choose **40 × 20 mm** in the stock selector. Open `Labels.vue` or use **+** to create `Source.vue`, then paste the template below.
+
+```vue
+<template>
+  <labl class="flex items-center p-[2mm]">
+    <div class="flex-1">
+      <b class="text-[18pt]">labl</b>
+      <p class="text-[7pt]">Scan for source</p>
+    </div>
+    <QRCode
+      value="https://github.com/xloc/labl"
+      size="16mm"
+    />
+  </labl>
+</template>
+```
+
+Scan the QR code to open [the labl repository](https://github.com/xloc/labl). Change `value` to your own URL and watch the code update. Click **PNG** to save a 472 × 236 pixel image. Each `<labl>` produces one label. Place multiple labels at the same level in the template. Nested labels are unsupported.
+
+### Reuse a design
+
+Create `Coffee.vue` with a component that accepts a name and a product code.
 
 ```vue
 <script setup>
@@ -23,37 +53,66 @@ defineProps({ name: String, sku: String })
 </template>
 ```
 
-Example Labels.vue
+Create `Batch.vue` and add two instances. Local Vue components register automatically by filename.
 
 ```vue
 <template>
-  <CoffeeLabel name="Ethiopia" sku="E01" />
-  <CoffeeLabel name="Kenya" sku="K02" />
+  <Coffee name="Ethiopia" sku="E01" />
+  <Coffee name="Kenya" sku="K02" />
 </template>
 ```
 
-- Each `<labl>` instance yields one printable bitmap. Use repeated components or v-for for more copies. Labels must not nest. With no selection the print button prints all. Checking one or more labels limits the batch to those labels in document order. A failed job stops the batch without a retry.
-- A component with no `<labl>` has an empty preview. A compile failure keeps the previous image visible and blocks printing and export.
-- Press Ctrl+Space in CodeMirror for completion. Vue supports script setup, Options API, scoped CSS and transpiled TypeScript. Completion uses local syntax, without a language server or full type checking.
-- Barcode accepts printable ASCII in Code 128 B. Use `<Barcode value="ABC123" width="30mm" height="8mm" />`. Import a local PNG, WebP, JPEG or GIF as a module and pass it to `<Image :src="logo" width="8mm" />`.
-- Vue modules run in a script-only sandboxed iframe with no Bluetooth access. Only load trusted files. A script with an infinite loop can still block the tab. Preview is a monochrome snapshot. DOM interaction, external imports and remote images are unsupported.
+Open `Batch.vue` to preview both labels. Repeat an instance for extra copies, or use `v-for` with your own data. Each preview has its own PNG download.
 
-## Layout
+## Print with a B1 Pro
 
-- The paper width runs across the head. Height runs along the feed. Width is 20–50 mm and height is 8–350 mm. The content box is centered and capped at 48 mm. A 50 × 30 mm PNG is 591 × 354 dots with 567 printable columns. The driver pads rows on the right to whole bytes.
-- 1 px is one 300 dpi dot. 1 rem is 16 dots (1.355 mm). At the root 1 em is also 16 dots. Inside a 36px title, 1 em is 36 dots. Use `text-[9pt]` for physical type sizes or `w-[2cm] p-[2mm]` for measurements. A 100% height wrapper fills the available label.
-- Export includes the paper margins. Bluetooth sends only the printable bitmap. Select the loaded gap roll manually. All output is monochrome, including red/black stock. Specialty paper presets represent outer dimensions. Check die cuts and leave gaps in your layout for multi-row rolls.
+1. Use Chrome or Edge on localhost or HTTPS with Web Bluetooth available.
+2. Match the paper settings to the loaded roll. Start with **Density 3 · Normal**.
+3. Click **Connect** and choose your B1 Pro. The driver checks for model ID `4097`.
+4. For a test print, select one label. **With nothing selected, Print sends every label.** Selected labels print once each in document order.
 
-## References
+If fine lines blur, lower the density. Density changes the physical print only. If a job fails, the batch stops without retrying. Check the printer log and select the remaining labels before printing again.
+
+A single 40 × 20 mm label was printed successfully on a B1 Pro with the original driver. Multi-label batches still need hardware verification.
+
+## Dimensions and rotation
+
+| Setting | How it works |
+| --- | --- |
+| Paper width | 20–50 mm across the print head |
+| Paper height | 8–350 mm along the feed direction |
+| Printable width | Up to 48 mm, centered on the paper |
+| `1px` | One printer dot at 300 dpi |
+| `1rem` | 16 dots, about 1.35 mm |
+| `1em` | The current font size, initially 16 dots |
+
+Use physical dimensions such as `w-[2cm]`, `p-[2mm]` and `text-[9pt]`. On 50 × 30 mm paper, the PNG includes both 1 mm margins and measures 591 × 354 pixels. Bluetooth sends the 567 printable columns, padded to whole bytes.
+
+Use `<labl rotate="90">` to design a 20 × 40 mm layout on a 40 × 20 mm roll. The preview stays upright and swaps the rulers. Printing and PNG export rotate the layout clockwise into the feed direction. You can mix orientations in one file.
+
+All output is monochrome, even on red and black stock. Check B-series roll compatibility before printing. Specialty presets describe outer dimensions, so allow for die cuts and gaps between rows.
+
+## Editor reference
+
+| Component | Example |
+| --- | --- |
+| Label | `<labl name="Coffee">…</labl>` |
+| QR code | `<QRCode value="E01" size="12mm" />` |
+| Code 128 B, printable ASCII | `<Barcode value="ABC123" width="30mm" height="8mm" />` |
+| Local image | Import `logo` from `./logo.png` in `<script setup>`, then use `<Image :src="logo" width="8mm" />` |
+
+- **Files** — Use **•••** to import, export, rename or delete files. Imports can reference local Vue, JSON, JS, TS, PNG, WebP, JPEG and GIF files. Update references after renaming.
+- **Preview** — The open Vue file controls the preview. Editing a supporting file keeps the last Vue entry active. A file without a rendered `<labl>` shows an empty preview. Compilation errors keep the previous image visible but disable printing and export.
+- **Completion** — Press **Ctrl+Space** in CodeMirror. The editor supports Vue script setup, Options API, scoped CSS and transpiled TypeScript. Suggestions use local syntax without full type checking.
+- **Storage** — Files live in IndexedDB. Changing the hostname or port opens a separate workspace. Export your files before switching origins or clearing browser data. On first launch, labl wraps a previous HTML draft from the same origin in `Labels.vue`.
+- **Execution** — Open only trusted files. Vue code runs in a sandboxed iframe without Bluetooth access, but an infinite loop can still freeze the tab. The preview is a snapshot. Remote imports, remote images and interactive previews are unsupported.
+
+## Test and deploy
+
+Run `pnpm test` for offline tests. Run `pnpm build` to generate `dist/` for a static HTTPS host.
+
+For Cloudflare Workers, [wrangler.json](wrangler.json) runs the build and serves `dist/` as static assets. Check the deployment locally with `pnpm dlx wrangler@4 deploy --dry-run`. To publish, run `pnpm dlx wrangler@4 deploy`.
+
+## Printer references
 
 [Printer specifications and bundled media](https://www.niimbot.com/us/products/niimbot-b1-pro-coffee-shop-label-printer) · [Feed lengths](https://www.niimbot.com/hardware/detail/HPC260128055831000001) · [B series catalogue](https://niimbots.com/collections/all-products/products/niimbot-white-label-paper-b-series) · [Community BLE protocol](https://github.com/iscarelli/niimbot-web-bluetooth/blob/main/docs/protocol-v4.md)
-
-B series listings need compatibility verification for the specific roll. The BLE driver checks model 4097. Test one copy at normal density before printing a batch. A single 40 × 20 mm print was confirmed on a B1 Pro with the original driver. Multi-label batches have not been verified on hardware.
-
-
-Use `<labl rotate="90">` to lay out a label with swapped dimensions and print it clockwise. Unrotated labels can share the same file. The physical paper and print head margins stay fixed.
-
-## Cloudflare Workers
-
-Run `pnpm dlx wrangler@4 deploy --dry-run` to check the deployment locally.
-Run `pnpm dlx wrangler@4 deploy` to publish. Wrangler runs `pnpm run build` and serves only `dist/` as static assets. No Worker script is required.
