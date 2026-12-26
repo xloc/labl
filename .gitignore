@@ -1,0 +1,9 @@
+node_modules
+dist
+.pnpm-store
+
+.wrangler/
+
+# Standalone HTML exports
+/Labelpress.html
+/labl.html
