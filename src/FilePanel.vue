@@ -1,29 +1,34 @@
-<script setup>
+<script setup lang="ts">
 import { ref, nextTick, watch } from "vue";
 import Icon from "./Icon.vue";
 import Editor from "./Editor.vue";
-import { wrapLabel } from "./files";
-const props = defineProps({ workspace: Object });
+import { wrapLabel } from "./files.ts";
+import type { Workspace } from "./workspace.ts";
+import { errorMessage } from "./errors.ts";
+
+type Action = "New file" | "Rename" | "Delete" | "Files";
+
+const props = defineProps<{ workspace: Workspace }>();
 const { files, active, stored, loaded, open, add, remove, rename, text } = props.workspace;
-const dialog = ref(),
-  mode = ref(),
+const dialog = ref<HTMLDialogElement>(),
+  mode = ref<Action>(),
   filename = ref(""),
-  field = ref(),
+  field = ref<HTMLInputElement>(),
   problem = ref(""),
-  tabs = ref(),
-  picker = ref();
-const image = (f) => /\.(png|jpe?g|gif|webp)$/.test(f);
+  tabs = ref<HTMLElement>(),
+  picker = ref<HTMLInputElement>();
+const image = (f: string) => /\.(png|jpe?g|gif|webp)$/.test(f);
 watch(active, async () => {
   await nextTick();
   tabs.value
     ?.querySelector("[aria-pressed=true]")
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
-async function show(action) {
+async function show(action: Action) {
   mode.value = action;
   problem.value = "";
   filename.value = action === "Rename" ? active.value : "";
-  dialog.value.showModal();
+  dialog.value?.showModal();
   await nextTick();
   field.value?.focus();
 }
@@ -43,28 +48,33 @@ function submit() {
             : "",
       );
     }
-    dialog.value.close();
+    dialog.value?.close();
   } catch (e) {
-    problem.value = e.message;
+    problem.value = errorMessage(e);
   }
 }
-async function load(event) {
-  const batch = Array.from(event.target.files);
-  event.target.value = "";
+async function load(event: Event) {
+  const input = event.currentTarget;
+  if (!(input instanceof HTMLInputElement) || !input.files) return;
+  const batch = Array.from(input.files);
+  input.value = "";
   const failures = [];
   for (const file of batch) {
     try {
       const content = image(file.name)
-        ? await new Promise((resolve, reject) => {
+        ? await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
+            reader.onload = () => {
+              if (typeof reader.result === "string") resolve(reader.result);
+              else reject(Error("Could not read image."));
+            };
             reader.onerror = () => reject(reader.error);
             reader.readAsDataURL(file);
           })
         : await file.text();
       add(file.name, content);
     } catch (e) {
-      failures.push(file.name + ": " + e.message);
+      failures.push(file.name + ": " + errorMessage(e));
     }
   }
   if (failures.length) {
@@ -115,11 +125,11 @@ function download() {
       accept=".vue,.js,.ts,.json,.png,.jpg,.jpeg,.gif,.webp"
       @change="load"
     />
-    <dialog ref="dialog" @click.self="dialog.close()">
+    <dialog ref="dialog" @click.self="dialog?.close()">
       <div class="p-5">
         <div class="flex items-center justify-between mb-4">
           <h2>{{ mode }}</h2>
-          <button aria-label="Close" @click="dialog.close()"><Icon name="close" /></button>
+          <button aria-label="Close" @click="dialog?.close()"><Icon name="close" /></button>
         </div>
         <template v-if="mode === 'Files'">
           <div class="list">
@@ -133,7 +143,7 @@ function download() {
             </button>
           </div>
           <div class="actions">
-            <button @click="picker.click()">Import…</button>
+            <button @click="picker?.click()">Import…</button>
             <button @click="download">Export</button>
             <button @click="show('Rename')">Rename</button>
             <button @click="show('Delete')">Delete</button>

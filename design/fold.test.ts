@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fold } from "./fold.js";
+import { fold } from "./fold.ts";
+type Point = readonly [number, number];
+
 for (const angle of [75, 80])
   test("paper reflection at " + angle + " degrees", () => {
     const {
@@ -8,12 +10,12 @@ for (const angle of [75, 80])
       x,
       bottom,
     } = fold(angle);
-    const map = ([u, v]) => [a * u + c * v + e, b * u + d * v + f];
-    const distance = ([u, v], [s, t]) => Math.hypot(u - s, v - t);
+    const map = ([u, v]: Point): Point => [a * u + c * v + e, b * u + d * v + f];
+    const distance = ([u, v]: Point, [s, t]: Point) => Math.hypot(u - s, v - t);
     for (const p of [
       [x, 0],
       [bottom, 100],
-    ])
+    ] as const)
       assert.ok(distance(p, map(p)) < 1e-9);
     const top = map([200, 0]),
       end = map([200, 100]);

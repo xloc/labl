@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { mark } from "./fold.js";
-function svg(w, h, body) {
+import { mark } from "./fold.ts";
+function svg(w: number, h: number, body: string) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 }
 let board = '<rect width="100%" height="100%" fill="white"/>';
@@ -44,12 +44,12 @@ for (const green of [false, true]) {
   const symbol = `<g transform="translate(19 27)">${icon}</g>`;
   writeFileSync(new URL(name + "-balanced.svg", import.meta.url), svg(176, 144, symbol));
   const center = green ? 666 : 234;
-  balanced += `<g transform="translate(${center-176} 16) scale(2)">${symbol}</g>
-    <g transform="translate(${center-115} 320) scale(.52)">${symbol}</g>
-    <text x="${center-16}" y="381" font-family="Helvetica" font-weight="bold" font-size="66" letter-spacing="-2">labl</text>`;
-  for(const [i,size] of [48,32,24,16].entries()){
-    const scale=size/176;
-    balanced+=`<g transform="translate(${center-93+i*62-size/2} ${459-scale*72}) scale(${scale})">${symbol}</g>`;
+  balanced += `<g transform="translate(${center - 176} 16) scale(2)">${symbol}</g>
+    <g transform="translate(${center - 115} 320) scale(.52)">${symbol}</g>
+    <text x="${center - 16}" y="381" font-family="Helvetica" font-weight="bold" font-size="66" letter-spacing="-2">labl</text>`;
+  for (const [i, size] of [48, 32, 24, 16].entries()) {
+    const scale = size / 176;
+    balanced += `<g transform="translate(${center - 93 + i * 62 - size / 2} ${459 - scale * 72}) scale(${scale})">${symbol}</g>`;
   }
 }
 writeFileSync(new URL("balanced.svg", import.meta.url), svg(900, 516, balanced));

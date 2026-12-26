@@ -41,8 +41,8 @@ Scan the QR code to open [the labl repository](https://github.com/xloc/labl). Ch
 Create `Coffee.vue` with a component that accepts a name and a product code.
 
 ```vue
-<script setup>
-defineProps({ name: String, sku: String })
+<script setup lang="ts">
+defineProps<{ name: string; sku: string }>()
 </script>
 
 <template>
@@ -109,7 +109,9 @@ All output is monochrome, even on red and black stock. Check B-series roll compa
 
 ## Test and deploy
 
-Run `pnpm test` for offline tests. Run `pnpm build` to generate `dist/` for a static HTTPS host.
+Run `pnpm typecheck` to check the TypeScript sources, Vue templates, tests and build scripts. Run `pnpm test` for offline tests. Node.js 24 runs the TypeScript tests directly.
+
+`pnpm build` runs the type check and generates `dist/` for a static HTTPS host. After building, run `node standalone.ts` to bundle the app and the TypeScript compiler into a single `labl.html` file.
 
 For Cloudflare Workers, [wrangler.json](wrangler.json) runs the build and serves `dist/` as static assets. Check the deployment locally with `pnpm dlx wrangler@4 deploy --dry-run`. To publish, run `pnpm dlx wrangler@4 deploy`.
 

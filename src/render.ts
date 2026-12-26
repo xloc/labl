@@ -2,9 +2,19 @@ import { compile } from "tailwindcss";
 import theme from "tailwindcss/theme.css?raw";
 import reset from "tailwindcss/preflight.css?raw";
 
-import { layout, placement, uprightPreview } from "./printLayout.js";
-import { dots, printCss } from "./units";
-export async function renderPages({ labels, classes }, styles, width, height, round) {
+import { layout, placement, uprightPreview } from "./printLayout.ts";
+import { dots, printCss } from "./units.ts";
+import type { Snapshot } from "./sandbox.ts";
+
+export type Page = Awaited<ReturnType<typeof render>> & { name: string };
+
+export async function renderPages(
+  { labels, classes }: Snapshot,
+  styles: string[],
+  width: number,
+  height: number,
+  round: boolean,
+): Promise<Page[]> {
   if (!labels.length) return [];
   const compiler = await compile(theme + "\n" + reset + "\n@tailwind utilities;");
   const style = document.createElement("style");
@@ -22,7 +32,7 @@ export async function renderPages({ labels, classes }, styles, width, height, ro
   return pages;
 }
 
-async function render(xml, width, height, round, rotate) {
+async function render(xml: string, width: number, height: number, round: boolean, rotate: number) {
   const paper = dots(width),
     w = dots(Math.min(48, width)),
     h = dots(height);
@@ -35,6 +45,7 @@ async function render(xml, width, height, round, rotate) {
   canvas.width = paper;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
+  if (!ctx) throw Error("Canvas 2D is unavailable.");
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, paper, h);
   const left = Math.floor((paper - w) / 2);

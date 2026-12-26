@@ -1,15 +1,25 @@
-import { ref, shallowRef, computed, watch } from "vue";
-import { compileFiles } from "./compiler";
-import { mountSandbox } from "./sandbox";
-import { renderPages } from "./render";
-import { dots } from "./units";
-import { targets } from "./files";
+import type { Workspace } from "./workspace.ts";
+import { errorMessage } from "./errors.ts";
+import { ref, shallowRef, computed, watch, type Ref } from "vue";
+import { compileFiles } from "./compiler.ts";
+import { mountSandbox } from "./sandbox.ts";
+import { renderPages, type Page } from "./render.ts";
+import { dots } from "./units.ts";
+import { targets } from "./files.ts";
 
-export function usePreview({ files, entry, loaded }, width, height, stock) {
-  const pages = shallowRef([]),
+// Vue's number inputs emit an empty string while the field is cleared.
+export type Dimension = number | "";
+
+export function usePreview(
+  { files, entry, loaded }: Workspace,
+  width: Ref<Dimension>,
+  height: Ref<Dimension>,
+  stock: Ref<string>,
+) {
+  const pages = shallowRef<Page[]>([]),
     updating = ref(true),
     error = ref(""),
-    selected = ref([]);
+    selected = ref<number[]>([]);
   const ready = computed(() => !updating.value && !error.value && pages.value.length > 0);
   const chosen = computed(() => targets(pages.value, selected.value));
   watch(
@@ -18,18 +28,19 @@ export function usePreview({ files, entry, loaded }, width, height, stock) {
       if (!loaded) return;
       updating.value = true;
       error.value = "";
-      if (w < 20 || w > 50 || h < 8 || h > 350) {
+      if (w === "" || h === "" || w < 20 || w > 50 || h < 8 || h > 350) {
         error.value = "Width must be 20–50 mm and height 8–350 mm.";
         return;
       }
-      let dispose,
+      let dispose: (() => void) | undefined,
         cancelled = false,
         revision = 0;
-      const fail = (e) => {
-        if (import.meta.env.DEV) console.error("[labl] Preview failed", e.message);
+      const fail = (e: unknown) => {
+        const message = errorMessage(e);
+        if (import.meta.env.DEV) console.error("[labl] Preview failed", message);
         if (!cancelled) {
           revision++;
-          error.value = e.message || String(e);
+          error.value = message;
           updating.value = false;
         }
       };
@@ -53,7 +64,8 @@ export function usePreview({ files, entry, loaded }, width, height, stock) {
                 if (cancelled || version !== revision) return;
                 if (output.length !== pages.value.length) selected.value = [];
                 pages.value = output;
-                if (import.meta.env.DEV) console.debug("[labl] Rasterized", output.length, "labels");
+                if (import.meta.env.DEV)
+                  console.debug("[labl] Rasterized", output.length, "labels");
                 error.value = "";
                 updating.value = false;
               } catch (e) {

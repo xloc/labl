@@ -1,4 +1,6 @@
-export const collections = [
+export type StockItem = [width: number, height: number, type: string];
+
+export const collections: { title: string; url: string; items: StockItem[] }[] = [
   {
     title: "B1 Pro · NIIMBOT",
     url: "https://www.niimbot.com/us/products/niimbot-b1-pro-coffee-shop-label-printer",
@@ -26,7 +28,7 @@ export const collections = [
     ],
   },
 ];
-export const name = ([w, h, type]) => w + " × " + h + " mm · " + type;
+export const name = ([w, h, type]: StockItem) => w + " × " + h + " mm · " + type;
 export const sample = `<div class="flex h-full flex-col justify-between p-[2.5mm]">
   <header class="flex items-center justify-between border-b border-black pb-[1mm] text-[7pt] font-bold tracking-widest">
     <span>FIELD NOTES</span>

@@ -2,21 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { compileFiles } from "./src/compiler.js";
-import { validateName, wrapLabel, targets } from "./src/files.js";
-import { sample } from "./src/paper.js";
-import { code128, barcode, qr } from "./src/codes.js";
-import { propsOf, suggestions } from "./src/suggest.js";
+import { compileFiles } from "./src/compiler.ts";
+import { validateName, wrapLabel, targets, type Files } from "./src/files.ts";
+import { printCss } from "./src/units.ts";
+import { sample } from "./src/paper.ts";
+import { code128, barcode, qr } from "./src/codes.ts";
+import { propsOf, suggestions } from "./src/suggest.ts";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 
 // Only execute test fixtures here. The real application runs user modules in a sandbox.
-async function renderFixture(files) {
+async function renderFixture(files: Files) {
   const { modules, registry, entry } = await compileFiles(files, "Labels.vue");
-  function url(name) {
+  function url(name: string): string {
     const source = modules[name].replace(
       /from (['"])(vue|file\/[^'"]+|template\/[^'"]+)\1/g,
-      (_, q, spec) =>
+      (_, _quote: string, spec: string) =>
         "from " +
         JSON.stringify(
           spec === "vue" ? import.meta.resolve("vue") : url(spec.replace(/^file\//, "")),
@@ -25,7 +26,7 @@ async function renderFixture(files) {
     return "data:text/javascript;base64," + Buffer.from(source).toString("base64");
   }
   const app = createSSRApp((await import(url(entry))).default);
-  app.component("labl", (_, ctx) => h("article", ctx.slots.default()));
+  app.component("labl", (_, ctx) => h("article", ctx.slots.default?.()));
   for (const [key, file] of Object.entries(registry))
     app.component(key, (await import(url(file))).default);
   return renderToString(app);
@@ -45,6 +46,19 @@ test("flat auto-registration, TS props and explicit JSON data", async () => {
   });
   assert.match(html, /<article>First<\/article><article>Second<\/article>/);
 });
+test("a TypeScript label imports both TS and JS helpers", async () => {
+  const html = await renderFixture({
+    "Labels.vue": `<script setup lang="ts">
+      import { format } from "./format.ts"
+      import { count } from "./data.js"
+    </script>
+    <template><labl>{{ format(count) }}</labl></template>`,
+    "format.ts": 'export const format = (n: number): string => n + " bags"',
+    "data.js": "export const count = 3",
+  });
+  assert.match(html, /<article>3 bags<\/article>/);
+});
+
 test("explicit imports, slots and standard options API", async () => {
   const html = await renderFixture({
     "Labels.vue":
@@ -82,6 +96,19 @@ test("code paths use integer dots and Code 128 check digit", () => {
   assert.doesNotMatch(matrix.path, /\./);
   assert.throws(() => qr("ABC", 16));
 });
+test("prop suggestions include typed defaults and Options API declarations", () => {
+  assert.deepEqual(
+    propsOf(`<script setup lang="ts">
+      const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 12 })
+    </script>`),
+    ["name", "size"],
+  );
+  assert.deepEqual(
+    propsOf('<script>export default { props: { sku: String, "pack-size": Number } }</script>'),
+    ["sku", "pack-size"],
+  );
+});
+
 test("contextual component, prop, class and file completions", () => {
   const files = { "Labels.vue": "", "Card.vue": '<script setup>defineProps(["weight"])</script>' };
   assert.deepEqual(propsOf(files["Card.vue"]), ["weight"]);
@@ -96,12 +123,11 @@ test("contextual component, prop, class and file completions", () => {
     const source = suggestions(files, "Labels.vue", ["text-sm"]);
     const result = source(new CompletionContext(EditorState.create({ doc }), doc.length, true));
     assert.ok(
-      result.options.some((o) => o.label === label),
+      result?.options.some((o) => o.label === label),
       doc,
     );
   }
 });
-import { printCss } from "./src/units.js";
 test("scoped CSS respects physical units even without a trailing semicolon", () => {
   assert.equal(
     printCss(".card[data-v-a] { padding: 2.54cm; width: 1in }"),

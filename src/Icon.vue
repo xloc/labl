@@ -1,5 +1,5 @@
-<script setup>
-defineProps({ name: String });
+<script setup lang="ts">
+defineProps<{ name: keyof typeof paths }>();
 const paths = {
   print: "M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 12h1",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",

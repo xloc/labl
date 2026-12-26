@@ -1,17 +1,31 @@
 // B1 Pro, https://github.com/iscarelli/niimbot-web-bluetooth/blob/main/docs/protocol-v4.md
 const service = "e7810a71-73ae-499d-8c15-faa9aef0c3f2";
 const characteristic = "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f";
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const word = (n) => [n >> 8, n & 255];
-export function frame(cmd, data) {
+interface Bitmap {
+  width: number;
+  height: number;
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+interface PendingReply {
+  reply: number;
+  resolve: (data: number[]) => void;
+  reject: (error: Error) => void;
+}
+
+export type Printer = Awaited<ReturnType<typeof connect>>;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const word = (n: number) => [n >> 8, n & 255];
+export function frame(cmd: number, data: number[]) {
   const body = [cmd, data.length, ...data];
   return Uint8Array.from([85, 85, ...body, body.reduce((a, b) => a ^ b), 170, 170]);
 }
-export function* rows({ width, height, data }) {
-  let previous,
+export function* rows({ width, height, data }: Bitmap) {
+  let previous: Uint8Array,
     run = 0,
     count = 0;
-  const packet = (y) =>
+  const packet = (y: number) =>
     count
       ? frame(0x85, [...word(y - run), 0, count & 255, count >> 8, run, ...previous])
       : frame(0x84, [...word(y - run), run]);
@@ -35,27 +49,28 @@ export function* rows({ width, height, data }) {
   if (run) yield packet(height);
 }
 
-export async function connect(onClose, log = () => {}) {
+export async function connect(onClose: () => void, log: (text: string) => void = () => {}) {
   if (!navigator.bluetooth) throw Error("Use Chrome or Edge on HTTPS or localhost for Bluetooth.");
   const device = await navigator.bluetooth.requestDevice({
     filters: [{ namePrefix: "B1" }],
     optionalServices: [service],
   });
+  const gatt = device.gatt;
+  if (!gatt) throw Error("The printer has no Bluetooth GATT server.");
   let closed = false;
   const disconnect = () => {
     closed = true;
-    device.gatt.disconnect();
+    gatt.disconnect();
   };
   let stage = "GATT";
-  const report = (text) => {
+  const report = (text: string) => {
     stage = text;
     log(text);
   };
-  const hex = (n) => "0x" + n.toString(16).padStart(2, "0");
-  let abortWrite;
-
-  let pending,
-    buffer = [];
+  const hex = (n: number) => "0x" + n.toString(16).padStart(2, "0");
+  let abortWrite: ((error: Error) => void) | undefined;
+  let pending: PendingReply | undefined;
+  const buffer: number[] = [];
   device.addEventListener(
     "gattserverdisconnected",
     () => {
@@ -68,10 +83,11 @@ export async function connect(onClose, log = () => {}) {
     { once: true },
   );
   try {
-    const server = await device.gatt.connect();
+    const server = await gatt.connect();
     const port = await (await server.getPrimaryService(service)).getCharacteristic(characteristic);
-    port.addEventListener("characteristicvaluechanged", (event) => {
-      const value = event.target.value;
+    port.addEventListener("characteristicvaluechanged", () => {
+      const value = port.value;
+      if (!value) return;
       buffer.push(...new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
       while (buffer.length >= 7) {
         if (buffer[0] !== 85 || buffer[1] !== 85) {
@@ -89,8 +105,8 @@ export async function connect(onClose, log = () => {}) {
       }
     });
     await port.startNotifications();
-    async function write(bytes) {
-      let timeout;
+    async function write(bytes: Uint8Array<ArrayBuffer>) {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
           port.writeValueWithoutResponse(bytes),
@@ -101,14 +117,14 @@ export async function connect(onClose, log = () => {}) {
         ]);
       } finally {
         clearTimeout(timeout);
-        abortWrite = null;
+        abortWrite = undefined;
       }
     }
-    async function ask(cmd, reply, data = [1]) {
+    async function ask(cmd: number, reply: number, data = [1]) {
       report("Send " + hex(cmd) + " · awaiting " + hex(reply));
-      let timer;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const response = new Promise((resolve, reject) => {
+        const response = new Promise<number[]>((resolve, reject) => {
           pending = { reply, resolve, reject };
           timer = setTimeout(() => reject(Error("Timeout during " + stage)), 10000);
         });
@@ -121,7 +137,7 @@ export async function connect(onClose, log = () => {}) {
         return result;
       } finally {
         clearTimeout(timer);
-        pending = null;
+        pending = undefined;
       }
     }
     await ask(193, 194);
@@ -130,7 +146,7 @@ export async function connect(onClose, log = () => {}) {
     if (id[0] !== 16 || id[1] !== 1) throw Error("Expected a NIIMBOT B1 Pro (4097).");
     return {
       disconnect,
-      async print(image, density, copies) {
+      async print(image: Bitmap, density: number, copies: number) {
         report("Print " + image.width + " × " + image.height + " dots · " + copies + " copies");
         await ask(33, 49, [density]);
         await ask(35, 51);

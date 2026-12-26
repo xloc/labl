@@ -1,13 +1,15 @@
 // This module runs only inside an opaque-origin sandbox.
 import { createApp, defineComponent, h, nextTick } from "vue/dist/vue.esm-browser.prod.js";
 export * from "vue/dist/vue.esm-browser.prod.js";
-import { barcode, qr } from "./codes.js";
-import { length } from "./codes.js";
-import { layout } from "./printLayout.js";
-import { printLength } from "./units.js";
+import type { Component } from "vue";
+import type { RuntimeOptions, SandboxResult } from "./sandbox.ts";
+import { barcode, length, qr, type Graphic } from "./codes.ts";
+import { errorMessage } from "./errors.ts";
+import { layout } from "./printLayout.ts";
+import { printLength } from "./units.ts";
 
-const notify = (payload) => parent.postMessage(payload, "*");
-function graphic({ width, height, path }) {
+const notify = (payload: SandboxResult) => parent.postMessage(payload, "*");
+function graphic({ width, height, path }: Graphic) {
   return h(
     "svg",
     {
@@ -21,15 +23,26 @@ function graphic({ width, height, path }) {
   );
 }
 const QRCode = defineComponent({
-  props: { value: { required: true }, size: { default: "12mm" } },
+  props: {
+    value: { type: [String, Number], required: true },
+    size: { type: [String, Number], default: "12mm" },
+  },
   setup: (p) => () => graphic(qr(p.value, p.size)),
 });
 const Barcode = defineComponent({
-  props: { value: { required: true }, width: { default: "30mm" }, height: { default: "8mm" } },
+  props: {
+    value: { type: [String, Number], required: true },
+    width: { type: [String, Number], default: "30mm" },
+    height: { type: [String, Number], default: "8mm" },
+  },
   setup: (p) => () => graphic(barcode(p.value, p.width, p.height)),
 });
 const Picture = defineComponent({
-  props: ["src", "width", "height"],
+  props: {
+    src: { type: String, required: true },
+    width: [String, Number],
+    height: [String, Number],
+  },
   setup: (p) => () => {
     if (!/^data:image\/(png|webp|jpeg|gif);base64,/i.test(p.src))
       throw Error("Image needs an imported PNG, JPEG, GIF or WebP file.");
@@ -40,20 +53,21 @@ const Picture = defineComponent({
     });
   },
 });
-export async function start({ entry, registry, width, height }) {
+export async function start({ entry, registry, width, height }: RuntimeOptions) {
   let failed = false;
-  const fail = (e) => {
+  const fail = (e: unknown) => {
     failed = true;
-    notify({ error: String(e?.message || e) });
+    notify({ error: errorMessage(e) });
   };
   window.addEventListener("error", (e) => fail(e.message));
   window.addEventListener("unhandledrejection", (e) => fail(e.reason));
   try {
-    const load = async (name) => (await import(/* @vite-ignore */ "file/" + name)).default;
+    const load = async (name: string): Promise<Component> =>
+      (await import(/* @vite-ignore */ "file/" + name)).default;
     const app = createApp(await load(entry));
     app.config.errorHandler = fail;
     const labl = defineComponent({
-      props: ["name", "rotate"],
+      props: { name: String, rotate: [String, Number] },
       setup:
         (props, { slots }) =>
         () => {
@@ -79,18 +93,19 @@ export async function start({ entry, registry, width, height }) {
       app.component(tag, component);
     for (const [tag, file] of Object.entries(registry)) app.component(tag, await load(file));
     const root = document.getElementById("stage");
-    let timer;
-    function capture() {
+    if (!root) throw Error("Missing preview container.");
+    let timer: number;
+    const capture = () => {
       if (failed) return;
       try {
-        const nodes = Array.from(root.querySelectorAll("[data-print-label]"));
+        const nodes = Array.from(root.querySelectorAll<HTMLElement>("[data-print-label]"));
         if (root.querySelector("[data-print-label] [data-print-label]"))
           throw Error("Labels cannot be nested.");
-        const classes = new Set();
+        const classes = new Set<string>();
         const serializer = new XMLSerializer();
         const labels = nodes.map((node) => {
-          const copy = node.cloneNode(true);
-          for (const el of [copy, ...copy.querySelectorAll("*")]) {
+          const copy = node.cloneNode(true) as HTMLElement;
+          for (const el of [copy, ...copy.querySelectorAll<HTMLElement | SVGElement>("*")]) {
             for (const name of el.classList) classes.add(name);
             if (el.hasAttribute("style"))
               for (const prop of Array.from(el.style)) {
@@ -100,7 +115,7 @@ export async function start({ entry, registry, width, height }) {
           }
           return {
             xml: serializer.serializeToString(copy),
-            name: node.getAttribute("data-print-label"),
+            name: node.dataset.printLabel ?? "",
             rotate: Number(node.dataset.rotate),
           };
         });
@@ -108,13 +123,13 @@ export async function start({ entry, registry, width, height }) {
       } catch (e) {
         fail(e);
       }
-    }
+    };
     app.mount(root);
     await nextTick();
     capture();
     new MutationObserver(() => {
       clearTimeout(timer);
-      timer = setTimeout(capture, 40);
+      timer = window.setTimeout(capture, 40);
     }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
   } catch (e) {
     fail(e);

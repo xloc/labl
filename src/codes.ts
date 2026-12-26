@@ -1,17 +1,24 @@
 import Matrix from "qrcode-terminal/vendor/QRCode/index.js";
-import { dots } from "./units.js";
+import { dots } from "./units.ts";
 
-export function length(value) {
+type Length = string | number;
+export interface Graphic {
+  width: number;
+  height: number;
+  path: string;
+}
+
+export function length(value: Length) {
   const match = /^(\d*\.?\d+)(mm|cm|px)?$/.exec(String(value));
   if (!match) throw Error("Use px, mm or cm for code dimensions.");
   return Math.round(
-    match[2] === "mm" ? dots(+match[1]) : match[2] === "cm" ? dots(match[1] * 10) : +match[1],
+    match[2] === "mm" ? dots(+match[1]) : match[2] === "cm" ? dots(+match[1] * 10) : +match[1],
   );
 }
 
-export function qr(value, size) {
+export function qr(value: string | number, size: Length): Graphic {
   const matrix = new Matrix(-1, 0); // M correction
-  const bytes = new TextEncoder().encode(value);
+  const bytes = new TextEncoder().encode(String(value));
   if (bytes.length > 2300) throw Error("QR value is too long.");
   matrix.addData(String.fromCharCode(...bytes));
   matrix.make();
@@ -54,13 +61,13 @@ const widths = (
   "214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 " +
   "114131 311141 411131 211412 211214 211232 2331112"
 ).split(" ");
-export function code128(value) {
+export function code128(value: string) {
   if (!/^[ -~]+$/.test(value)) throw Error("Barcode requires printable ASCII (Code 128 B).");
   const chars = Array.from(value, (c) => c.charCodeAt(0) - 32);
   return [104, ...chars, chars.reduce((s, n, i) => s + n * (i + 1), 104) % 103, 106];
 }
 
-export function barcode(value, w, h) {
+export function barcode(value: string | number, w: Length, h: Length): Graphic {
   const symbols = code128(String(value));
   const width = length(w),
     height = length(h);
@@ -72,8 +79,9 @@ export function barcode(value, w, h) {
   for (const symbol of symbols) {
     let ink = true;
     for (const n of widths[symbol]) {
-      if (ink) path += "M" + x + " 0h" + n * step + "v" + height + "h-" + n * step + "Z";
-      x += n * step;
+      const span = Number(n) * step;
+      if (ink) path += "M" + x + " 0h" + span + "v" + height + "h-" + span + "Z";
+      x += span;
       ink = !ink;
     }
   }

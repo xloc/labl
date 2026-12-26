@@ -1,25 +1,27 @@
-<script setup>
+<script setup lang="ts">
 import { ref, computed, nextTick } from "vue";
-import { collections, name } from "./paper";
+import { collections, name, type StockItem } from "./paper.ts";
 import Icon from "./Icon.vue";
-const stock = defineModel();
-const emit = defineEmits(["choose"]);
-const dialog = ref(),
+const stock = defineModel<string>({ required: true });
+const emit = defineEmits<{ choose: [item: StockItem] }>();
+const dialog = ref<HTMLDialogElement>(),
   query = ref(""),
-  field = ref();
+  field = ref<HTMLInputElement>();
 const items = collections.flatMap((c) => c.items);
 const quick = [
   [40, 20],
   [40, 30],
   [50, 30],
   [50, 70],
-].map(([w, h]) => items.find((i) => i[0] === w && i[1] === h));
-const shape = ([w, h, type]) => ({
+]
+  .map(([w, h]) => items.find((i) => i[0] === w && i[1] === h))
+  .filter((item) => item !== undefined);
+const shape = ([w, h, type]: StockItem) => ({
   width: Math.min(48, (32 * w) / h) + "px",
   height: Math.min(32, (48 * h) / w) + "px",
   borderRadius: type === "Round" ? "50%" : "3px",
 });
-const normalize = (s) => s.toLowerCase().replace(/[×x*\s·]/g, "");
+const normalize = (s: string) => s.toLowerCase().replace(/[×x*\s·]/g, "");
 const groups = computed(() =>
   collections
     .map((group) => ({
@@ -28,16 +30,16 @@ const groups = computed(() =>
     }))
     .filter((g) => g.items.length),
 );
-function choose(item) {
+function choose(item: StockItem) {
   stock.value = name(item);
   emit("choose", item);
-  dialog.value.close();
+  dialog.value?.close();
 }
 async function browse() {
   query.value = "";
-  dialog.value.showModal();
+  dialog.value?.showModal();
   await nextTick();
-  field.value.focus();
+  field.value?.focus();
 }
 </script>
 <template>
@@ -60,11 +62,11 @@ async function browse() {
     <Icon name="tag" />{{ stock === "Custom" ? "Custom size" : stock
     }}<span class="ml-auto">⌄</span>
   </button>
-  <dialog ref="dialog" aria-label="Label stock" @click.self="dialog.close()">
+  <dialog ref="dialog" aria-label="Label stock" @click.self="dialog?.close()">
     <div class="p-6">
       <div class="flex justify-between items-center mb-4">
         <h2>Choose label stock</h2>
-        <button aria-label="Close" @click="dialog.close()"><Icon name="close" /></button>
+        <button aria-label="Close" @click="dialog?.close()"><Icon name="close" /></button>
       </div>
       <input
         ref="field"

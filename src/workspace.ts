@@ -1,9 +1,17 @@
 import { computed, ref, shallowRef, watch } from "vue";
-import { wrapLabel, validateName } from "./files.js";
-import { sample } from "./paper.js";
+import { wrapLabel, validateName, type Files } from "./files.ts";
+import { sample } from "./paper.ts";
+
+export type Workspace = ReturnType<typeof useWorkspace>;
+
+interface StoredWorkspace {
+  files: Files;
+  entry: string;
+  active: string;
+}
 
 const dbName = "labelpress-files";
-function database() {
+function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(dbName, 1);
     open.onupgradeneeded = () => open.result.createObjectStore("workspace");
@@ -11,29 +19,29 @@ function database() {
     open.onerror = () => reject(open.error);
   });
 }
-function read(db) {
+function read(db: IDBDatabase): Promise<StoredWorkspace | undefined> {
   return new Promise((resolve, reject) => {
     const request = db.transaction("workspace").objectStore("workspace").get("files");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 }
-export function useWorkspace(saved) {
-  const files = ref({ "Labels.vue": wrapLabel(saved.html ?? sample) });
+export function useWorkspace({ html }: { html?: string }) {
+  const files = ref<Files>({ "Labels.vue": wrapLabel(html ?? sample) });
   const active = ref("Labels.vue");
   const entry = ref(active.value);
   const stored = ref(true),
     loaded = ref(false);
-  const cache = shallowRef(null);
+  const cache = shallowRef<IDBDatabase | null>(null);
   const text = computed({
     get: () => files.value[active.value],
     set: (v) => (files.value[active.value] = v),
   });
-  function open(name) {
+  function open(name: string) {
     active.value = name;
     if (name.endsWith(".vue")) entry.value = name;
   }
-  function add(name, source) {
+  function add(name: string, source: string) {
     validateName(name, files.value);
     files.value[name] = source;
     open(name);
@@ -46,7 +54,7 @@ export function useWorkspace(saved) {
     if (!Object.hasOwn(files.value, entry.value)) entry.value = vue;
     open(entry.value);
   }
-  function rename(name) {
+  function rename(name: string) {
     const old = active.value;
     validateName(name, files.value, old);
     if (old.split(".").pop() !== name.split(".").pop())
@@ -75,7 +83,11 @@ export function useWorkspace(saved) {
       try {
         const tx = cache.value.transaction("workspace", "readwrite");
         tx.objectStore("workspace").put(
-          { files: { ...files.value }, active: active.value, entry: entry.value },
+          {
+            files: { ...files.value },
+            active: active.value,
+            entry: entry.value,
+          } satisfies StoredWorkspace,
           "files",
         );
         tx.oncomplete = () => (stored.value = true);

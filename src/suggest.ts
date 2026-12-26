@@ -1,14 +1,15 @@
-import { snippet } from "@codemirror/autocomplete";
-import { componentName, builtins } from "./files.js";
+import { snippet, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import type { Node } from "@babel/types";
+import { componentName, builtins, type Files } from "./files.ts";
 import { babelParse, parse } from "@vue/compiler-sfc";
 
-const attributes = {
+const attributes: Record<string, string[]> = {
   Labl: ["name", "rotate"],
   QRCode: ["value", "size"],
   Barcode: ["value", "width", "height"],
   Image: ["src", "width", "height", "alt"],
 };
-const templates = {
+const templates: Record<string, string> = {
   labl: 'labl class="#{class}">\n\t#{content}\n</labl>',
   QRCode: 'QRCode value="#{value}" size="#{12mm}" />',
   Barcode: 'Barcode value="#{value}" width="#{30mm}" height="#{8mm}" />',
@@ -72,53 +73,73 @@ const physical = [
   "border-[2px]",
   "rounded-[1mm]",
 ];
-const keyName = (prop) => prop.key?.name || prop.key?.value;
-export function propsOf(source) {
-  const names = new Set();
+function keyName(prop: Node) {
+  if (!("key" in prop)) return;
+  if (prop.key.type === "Identifier") return prop.key.name;
+  return prop.key.type === "StringLiteral" ? prop.key.value : undefined;
+}
+
+export function propsOf(source: string) {
+  const names = new Set<string>();
   try {
     const descriptor = parse(source).descriptor;
     for (const script of [descriptor.scriptSetup, descriptor.script]) {
       if (!script) continue;
       const ast = babelParse(script.content, { sourceType: "module", plugins: ["typescript"] });
-      function read(node) {
-        for (const field of node?.properties || node?.members || []) names.add(keyName(field));
-        for (const field of node?.elements || []) names.add(field?.value);
+      function read(node?: Node) {
+        if (node?.type === "ArrayExpression") {
+          for (const field of node.elements)
+            if (field?.type === "StringLiteral") names.add(field.value);
+        } else if (node?.type === "ObjectExpression" || node?.type === "TSTypeLiteral") {
+          for (const field of node.type === "ObjectExpression" ? node.properties : node.members) {
+            const name = keyName(field);
+            if (name) names.add(name);
+          }
+        }
       }
-      function inspect(n) {
-        if (!n) return;
-        if (n.callee?.name === "withDefaults") inspect(n.arguments[0]);
-        if (n.callee?.name === "defineProps") {
-          read(n.arguments[0]);
-          read(n.typeParameters?.params[0]);
+      function inspect(node?: Node | null) {
+        if (node?.type !== "CallExpression" || node.callee.type !== "Identifier") return;
+        if (node.callee.name === "withDefaults") inspect(node.arguments[0]);
+        if (node.callee.name === "defineProps") {
+          read(node.arguments[0]);
+          read(node.typeParameters?.params[0]);
         }
       }
       for (const node of ast.program.body) {
-        inspect(node.expression);
-        for (const decl of node.declarations || []) inspect(decl.init);
-        if (node.type === "ExportDefaultDeclaration")
-          read(node.declaration.properties?.find((p) => keyName(p) === "props")?.value);
+        if (node.type === "ExpressionStatement") inspect(node.expression);
+        if (node.type === "VariableDeclaration")
+          for (const decl of node.declarations) inspect(decl.init);
+        if (
+          node.type === "ExportDefaultDeclaration" &&
+          node.declaration.type === "ObjectExpression"
+        ) {
+          const props = node.declaration.properties.find((p) => keyName(p) === "props");
+          if (props?.type === "ObjectProperty") read(props.value);
+        }
       }
     }
   } catch {}
-  return [...names].filter(Boolean);
+  return [...names];
 }
-const options = (list, type) => [...new Set(list)].map((label) => ({ label, type }));
-export function suggestions(files, file, tailwind) {
+const options = (list: string[], type: string) =>
+  [...new Set(list)].map((label) => ({ label, type }));
+export function suggestions(files: Files, file: string, tailwind: string[]) {
   const classes = options([...physical, ...tailwind], "class");
-  return (context) => {
+  return (context: CompletionContext): CompletionResult | null => {
     const { state, pos } = context;
     const before = state.sliceDoc(Math.max(0, pos - 3000), pos);
     const token = context.matchBefore(/[\w$-]*/);
     const from = token?.from ?? pos;
     const match = before.match(/(?:^|\s)class\s*=\s*(["'])([^"']*)$/);
     if (match) {
-      const prefix = match[2].split(/\s+/).pop().split(":").pop();
+      const prefix = match[2].split(/[\s:]/).at(-1) ?? "";
       const start = pos - prefix.length;
       return { from: start, options: classes, validFor: /^[\w./[\]%-]*$/ };
     }
-    if (/(?:from\s*|import\s*)['"]\.\/[^'"]*$/.test(before)) {
+    const path = before.match(/(?:from\s*|import\s*)['"]\.\/([^'"]*)$/);
+    if (path) {
       return {
-        from: pos - before.split("./").pop().length,
+        from: pos - path[1].length,
         options: options(
           Object.keys(files).filter((f) => f !== file),
           "text",

@@ -1,9 +1,9 @@
-import { fold, mark } from "./fold.js";
+import { fold, mark } from "./fold.ts";
 import { writeFileSync } from "node:fs";
 
 // Orthographic view of a 180° cylindrical bend. Distance along the axis
 // is unchanged. A half-circle of paper replaces the sharp crease.
-export function curl(radius, inset = 48) {
+export function curl(radius: number, inset = 48) {
   if (!radius) return mark(75, false, inset, 15);
   const {
     x,
@@ -15,9 +15,9 @@ export function curl(radius, inset = 48) {
   const limit = (radius * Math.PI) / 2;
   if (limit / nx > inset - 15 || limit / nx > bottom - 15)
     throw Error("Bend overlaps rounded corners");
-  const n = (v) => +v.toFixed(3);
-  const reflect = (u, v) => [n(a * u + c * v + e), n(b * u + d * v + f)].join(" ");
-  function edge(y, side, reverse) {
+  const n = (v: number) => +v.toFixed(3);
+  const reflect = (u: number, v: number) => [n(a * u + c * v + e), n(b * u + d * v + f)].join(" ");
+  function edge(y: number, side: -1 | 1, reverse: boolean) {
     const base = y ? bottom : x;
     const points = [];
     for (let i = 0; i <= 48; i++) {
@@ -31,7 +31,7 @@ export function curl(radius, inset = 48) {
   const back = `M${edge(0, 1, false)} L${reflect(185, 0)} A15 15 0 0 0 ${reflect(200, 15)} L${reflect(200, 85)} A15 15 0 0 0 ${reflect(185, 100)} L${edge(100, 1, true)} Z`;
   return `<path fill="#304760" d="${front}"/><path fill="#afc6ff" d="${back}"/>`;
 }
-const svg = (w, h, body) =>
+const svg = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 // A drawn alternative with a bowed silhouette for legibility at icon sizes.
 const soft = `<path fill="#304760" d="M15 0H128Q140 0 138 12L117 89Q111 100 100 100H15A15 15 0 0 1 0 85V15A15 15 0 0 1 15 0Z"/>

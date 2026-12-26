@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frame, rows } from "./src/printer.js";
-import { dots, millimeters, printCss } from "./src/units.js";
+import { crc32 } from "node:zlib";
+import { at300dpi } from "./src/png.ts";
+import { connect, frame, rows } from "./src/printer.ts";
+import { dots, millimeters, printCss } from "./src/units.ts";
 test("B1 Pro paper and head dimensions", () => {
   assert.deepEqual([50, 48, 30, 25.4].map(dots), [591, 567, 354, 300]);
   for (let i = 94; i < 4135; i++) assert.equal(dots(millimeters(i)), i);
@@ -28,8 +30,6 @@ test("split long blank runs", () => {
     [frame(132, [0, 0, 200]), frame(132, [0, 200, 56])],
   );
 });
-import { at300dpi } from "./src/png.js";
-import { crc32 } from "node:zlib";
 test("PNG stores one valid 300 dpi density chunk", () => {
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -40,12 +40,9 @@ test("PNG stores one valid 300 dpi density chunk", () => {
   assert.equal(bytes.readUInt32BE(50), crc32(bytes.subarray(37, 50)));
 });
 
-import { connect } from "./src/printer.js";
 test("B1 Pro 40 × 20 mm waits for page completion and keeps GATT connected", async (t) => {
-  const port = new EventTarget(),
-    device = new EventTarget();
-  const commands = [];
-  const replies = {
+  const commands: number[] = [];
+  const replies: Record<number, number> = {
     193: 194,
     165: 181,
     64: 72,
@@ -59,30 +56,41 @@ test("B1 Pro 40 × 20 mm waits for page completion and keeps GATT connected", as
   };
   let disconnected = false,
     rowsSent = 0;
-  device.gatt = {
-    disconnect() {
-      disconnected = true;
-    },
-    async connect() {
-      return { getPrimaryService: async () => ({ getCharacteristic: async () => port }) };
-    },
-  };
-  navigator.bluetooth = { requestDevice: async () => device };
-  t.after(() => delete navigator.bluetooth);
-  port.startNotifications = async () => {};
-  port.writeValueWithoutResponse = async (bytes) => {
-    const cmd = bytes[0] === 3 ? bytes[3] : bytes[2];
-    commands.push(cmd);
-    if (cmd === 19) assert.deepEqual([...bytes.slice(4, 10)], [0, 236, 1, 216, 0, 1]);
-    if (cmd === 133 || cmd === 132) {
-      rowsSent += bytes[cmd === 133 ? 9 : 6];
-      return;
+  class FakePort extends EventTarget {
+    value?: DataView;
+    async startNotifications() {}
+    async writeValueWithoutResponse(bytes: Uint8Array) {
+      const cmd = bytes[0] === 3 ? bytes[3] : bytes[2];
+      commands.push(cmd);
+      if (cmd === 19) assert.deepEqual([...bytes.subarray(4, 10)], [0, 236, 1, 216, 0, 1]);
+      if (cmd === 133 || cmd === 132) {
+        rowsSent += bytes[cmd === 133 ? 9 : 6];
+        return;
+      }
+      if (cmd === 227) assert.equal(rowsSent, 236);
+      const data = cmd === 64 ? [16, 1] : cmd === 163 ? [0, 1, 100, 100] : [1];
+      this.value = new DataView(frame(replies[cmd], data).buffer);
+      this.dispatchEvent(new Event("characteristicvaluechanged"));
     }
-    if (cmd === 227) assert.equal(rowsSent, 236);
-    const data = cmd === 64 ? [16, 1] : cmd === 163 ? [0, 1, 100, 100] : [1];
-    port.value = new DataView(frame(replies[cmd], data).buffer);
-    port.dispatchEvent(new Event("characteristicvaluechanged"));
-  };
+  }
+  const port = new FakePort();
+  const device = Object.assign(new EventTarget(), {
+    gatt: {
+      disconnect() {
+        disconnected = true;
+      },
+      async connect() {
+        return { getPrimaryService: async () => ({ getCharacteristic: async () => port }) };
+      },
+    },
+  });
+  Object.defineProperty(navigator, "bluetooth", {
+    configurable: true,
+    value: { requestDevice: async () => device },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(navigator, "bluetooth");
+  });
   const printer = await connect(() => {});
   const data = new Uint8Array(472 * 236 * 4).fill(255);
   data[0] = 0;

@@ -1,5 +1,5 @@
 // Insert a PNG pHYs chunk after IHDR, replacing any canvas density metadata.
-export function at300dpi(url) {
+export function at300dpi(url: string) {
   const raw = atob(url.split(",")[1]);
   const chunk = new Uint8Array(21);
   const view = new DataView(chunk.buffer);

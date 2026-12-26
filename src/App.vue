@@ -1,32 +1,32 @@
-<script setup>
+<script setup lang="ts">
 import Icon from "./Icon.vue";
 import SplitPane from "./SplitPane.vue";
 import FilePanel from "./FilePanel.vue";
-import { useWorkspace } from "./workspace";
-import { usePreview } from "./usePreview";
+import { useWorkspace } from "./workspace.ts";
+import { usePreview, type Dimension } from "./usePreview.ts";
 import Stock from "./Stock.vue";
-import { at300dpi } from "./png";
-import { computed, ref, shallowRef, watch } from "vue";
-import { collections, name } from "./paper";
-import { dots, millimeters } from "./units";
-
-import { connect } from "./printer";
+import { at300dpi } from "./png.ts";
+import { computed, ref, shallowRef, watch, type Ref } from "vue";
+import { collections, name, type StockItem } from "./paper.ts";
+import { dots, millimeters } from "./units.ts";
+import { connect, type Printer } from "./printer.ts";
+import { errorMessage } from "./errors.ts";
 
 const key = "labelpress-v1";
-let saved = {};
+let saved: { html?: string; width?: number; height?: number; stock?: string } = {};
 try {
-  saved = JSON.parse(localStorage.getItem(key)) || {};
+  saved = JSON.parse(localStorage.getItem(key) ?? "{}") ?? {};
 } catch {}
 const workspace = useWorkspace(saved);
 const { entry } = workspace;
-const width = ref(saved.width ?? 50),
-  height = ref(saved.height ?? 30);
+const width = ref<Dimension>(saved.width ?? 50),
+  height = ref<Dimension>(saved.height ?? 30);
 const units = ref("mm");
 const stock = ref(saved.stock ?? name(collections[0].items[0]));
 const densityHelp = ref(false);
 const density = ref(3),
   busy = ref(""),
-  printer = shallowRef();
+  printer = shallowRef<Printer | null>(null);
 const message = ref("");
 const { pages, ready, chosen, selected, error, updating } = usePreview(
   workspace,
@@ -35,11 +35,11 @@ const { pages, ready, chosen, selected, error, updating } = usePreview(
   stock,
 );
 const round = computed(() => stock.value.endsWith("Round"));
-const area = computed(() => Math.min(width.value, 48));
-const margin = computed(() => +(Math.max(width.value - 48, 0) / 2).toFixed(3));
-function dimension(source, min, max) {
-  return computed({
-    get: () => (units.value === "mm" ? source.value : dots(source.value)),
+const area = computed(() => Math.min(Number(width.value), 48));
+const margin = computed(() => +(Math.max(Number(width.value) - 48, 0) / 2).toFixed(3));
+function dimension(source: Ref<Dimension>, min: number, max: number) {
+  return computed<Dimension>({
+    get: () => (units.value === "mm" || source.value === "" ? source.value : dots(source.value)),
     set: (value) => {
       stock.value = "Custom";
       source.value =
@@ -58,20 +58,20 @@ const inputWidth = dimension(width, 20, 50),
 const zoom = ref(100),
   showLog = ref(false),
   guides = ref(true);
-function choose([w, h]) {
+function choose([w, h]: StockItem) {
   width.value = w;
   height.value = h;
   zoom.value = 100;
 }
 watch([width, height, stock], ([width, height, stock]) => {
-  if (width >= 20 && width <= 50 && height >= 8 && height <= 350) {
+  if (width !== "" && height !== "" && width >= 20 && width <= 50 && height >= 8 && height <= 350) {
     try {
       localStorage.setItem(key, JSON.stringify({ ...saved, width, height, stock }));
     } catch {}
   }
 });
-const history = ref([]);
-function log(text) {
+const history = ref<string[]>([]);
+function log(text: string) {
   const line = new Date().toLocaleTimeString() + " " + text;
   console.info("[labl]", line);
   history.value = [line, ...history.value.slice(0, 99)];
@@ -87,9 +87,10 @@ async function action(print = false) {
       for (const [i, page] of batch.entries()) {
         busy.value = "Printing " + (i + 1) + " / " + batch.length;
         try {
+          if (!printer.value) throw Error("Printer disconnected.");
           await printer.value.print(page.bitmap, setting, 1);
         } catch (e) {
-          throw Error("Stopped at " + (i + 1) + " of " + batch.length + ". " + e.message);
+          throw Error("Stopped at " + (i + 1) + " of " + batch.length + ". " + errorMessage(e));
         }
       }
       message.value = "Print complete.";
@@ -103,8 +104,8 @@ async function action(print = false) {
         if (!busy.value) message.value = "Printer disconnected.";
       }, log);
   } catch (e) {
-    log(e.name + " · " + e.message);
-    message.value = e.message;
+    message.value = errorMessage(e);
+    log((e instanceof Error ? e.name : "Error") + " · " + message.value);
   } finally {
     busy.value = "";
   }
@@ -169,7 +170,7 @@ function download(index = 0) {
           /></label>
         </div>
         <div class="note" v-if="!error">
-          Print area <strong>{{ dots(area) }} × {{ dots(height) }} px</strong>
+          Print area <strong>{{ dots(area) }} × {{ dots(Number(height)) }} px</strong>
           <p v-if="margin">{{ margin }} mm margin on each side</p>
         </div>
       </section>

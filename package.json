@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "build": "vp build",
+    "build": "pnpm run typecheck && vp build",
     "preview": "vp preview",
+    "typecheck": "vue-tsc --noEmit",
     "test": "node --test"
   },
   "dependencies": {
@@ -23,10 +24,14 @@
     "vue": "^3.5.42"
   },
   "devDependencies": {
+    "@babel/types": "^7.29.8",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24.13.5",
+    "@types/web-bluetooth": "^0.0.21",
     "@vitejs/plugin-vue": "^6.0.9",
     "rolldown": "^1.2.9",
-    "vite-plus": "^0.2.9"
+    "vite-plus": "^0.2.9",
+    "vue-tsc": "^3.2.0"
   },
   "packageManager": "pnpm@11.21.0"
 }

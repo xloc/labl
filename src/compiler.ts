@@ -1,7 +1,8 @@
 import { parse, compileScript, compileTemplate, compileStyle, babelParse } from "@vue/compiler-sfc";
-import { componentName } from "./files.js";
+import { errorMessage } from "./errors.ts";
+import { componentName, type Files } from "./files.ts";
 
-async function transpile(code) {
+async function transpile(code: string) {
   const { default: ts } = await import("typescript");
   const { outputText, diagnostics } = ts.transpileModule(code, {
     reportDiagnostics: true,
@@ -12,29 +13,31 @@ async function transpile(code) {
   return outputText;
 }
 
-function check(errors) {
-  if (errors.length) throw Error(errors.map((e) => e.message || e).join("\n"));
+function check(errors: (string | Error)[]) {
+  if (errors.length) throw Error(errors.map(errorMessage).join("\n"));
 }
 
 // Imports from a blob module need bare specifiers in the iframe import map.
-function link(code, files, deps) {
+function link(code: string, files: Files, deps: Set<string>) {
   const ast = babelParse(code, { sourceType: "module" });
   for (const node of ast.program.body.slice().reverse()) {
+    if (!("source" in node)) continue;
     const source = node.source;
     if (!source || source.value === "vue" || source.value.startsWith("template/")) continue;
     const name = source.value.replace(/^\.\//, "");
     if (!source.value.startsWith("./") || !Object.hasOwn(files, name))
       throw Error("Cannot import " + source.value + ". Use a file in this workspace or vue.");
+    if (source.start == null || source.end == null) throw Error("Missing import location.");
     deps.add(name);
     code = code.slice(0, source.start) + JSON.stringify("file/" + name) + code.slice(source.end);
   }
   return code;
 }
 
-export async function compileFiles(files, entry) {
-  const modules = {},
-    styles = [],
-    registry = {};
+export async function compileFiles(files: Files, entry: string) {
+  const modules: Record<string, string> = {};
+  const styles: string[] = [];
+  const registry: Record<string, string> = {};
   const components = new Map(
     Object.keys(files)
       .filter((f) => f.endsWith(".vue"))
@@ -78,7 +81,7 @@ export async function compileFiles(files, entry) {
             },
           });
           check(t.errors);
-          for (const tag of t.ast.components) {
+          for (const tag of t.ast?.components ?? []) {
             const key = componentName(tag);
             const file = components.get(key);
             if (file) {
@@ -109,7 +112,7 @@ export async function compileFiles(files, entry) {
       } else if (name.endsWith(".ts")) code = await transpile(code);
       modules[name] = link(code, files, todo);
     } catch (e) {
-      throw Error(name + " · " + e.message);
+      throw Error(name + " · " + errorMessage(e));
     }
   }
   return { modules, registry, styles, entry };
